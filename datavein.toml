@@ -1,0 +1,16 @@
+[server]
+port = 7420
+host = "localhost"
+
+[catalog]
+type = "sqlite"
+uri  = "sqlite:///datavein.db"
+
+[storage]
+warehouse = "file:///~/datavein-data/warehouse"
+
+[compute]
+engine = "pandas"
+
+[governance]
+audit_backend = "sqlite:///audit.db"

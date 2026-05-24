@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "datavein"
+version = "0.1.0"
+description = "Open source data ecosystem on Apache Iceberg"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "pyiceberg[s3fs,sql-sqlite]>=0.6.0",
+    "pyarrow>=14.0",
+    "typer>=0.12.0",
+    "fastapi>=0.110.0",
+    "uvicorn",
+    "toml",
+    "pandas>=2.0",
+]
+
+[project.optional-dependencies]
+spark = ["pyspark>=3.5"]
+s3    = ["boto3"]
+all   = ["pyspark>=3.5", "boto3"]
+
+[project.scripts]
+datavein = "datavein.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/anupmoncy/datavein"
+
+[tool.hatch.build]
+include = [
+  "datavein",
+  "README.md",
+  "pyproject.toml",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["datavein"]
+
+[tool.hatch.envs.default]
+dependencies = ["pytest"]
+
+[tool.hatch.envs.default.scripts]
+test = "pytest {args:tests}"
