@@ -1,36 +1,66 @@
 from __future__ import annotations
-from typing import List
+
+import os
+from typing import Any, Optional
+
+_SUPPORTED_TYPES = ("sqlite", "postgres", "rest", "glue")
 
 
-class DataveinCatalog:
-    """Manages Iceberg table registrations via PyIceberg."""
+def get_catalog(
+    catalog_type: Optional[str] = None,
+    warehouse: Optional[str] = None,
+    uri: Optional[str] = None,
+    **kwargs: Any,
+) -> Any:
+    """
+    Factory that returns a connected PyIceberg catalog instance.
 
-    def __init__(self, uri: str = "sqlite:///datavein.db", name: str = "default"):
-        self.uri = uri
-        self.name = name
-        self._catalog = None
+    Reads DATAVEIN_CATALOG_TYPE, DATAVEIN_WAREHOUSE, and DATAVEIN_CATALOG_URI
+    from the environment when the corresponding arguments are not supplied.
 
-    def connect(self) -> "DataveinCatalog":
-        from pyiceberg.catalog import load_catalog
-        self._catalog = load_catalog(self.name, **{"uri": self.uri})
-        return self
+    Args:
+        catalog_type: Backend type — one of 'sqlite', 'postgres', 'rest', 'glue'.
+            Defaults to the DATAVEIN_CATALOG_TYPE env var, then 'sqlite'.
+        warehouse: Warehouse root URI (e.g. 'file:///path' or 's3://bucket/prefix').
+            Defaults to the DATAVEIN_WAREHOUSE env var.
+        uri: Catalog connection URI (e.g. 'sqlite:///catalog.db').
+            Defaults to the DATAVEIN_CATALOG_URI env var.
+        **kwargs: Additional properties forwarded verbatim to PyIceberg's
+            ``load_catalog``.
 
-    def list_namespaces(self) -> List:
-        self._require_connected()
-        return self._catalog.list_namespaces()
+    Returns:
+        A connected PyIceberg catalog instance.
 
-    def list_tables(self, namespace: str) -> List:
-        self._require_connected()
-        return self._catalog.list_tables(namespace)
+    Raises:
+        ValueError: If *catalog_type* is not one of the supported types.
+    """
+    from pyiceberg.catalog import load_catalog
 
-    def load_table(self, identifier: str):
-        self._require_connected()
-        return self._catalog.load_table(identifier)
+    catalog_type = catalog_type or os.environ.get("DATAVEIN_CATALOG_TYPE", "sqlite")
+    warehouse = warehouse or os.environ.get("DATAVEIN_WAREHOUSE")
+    uri = uri or os.environ.get("DATAVEIN_CATALOG_URI")
 
-    def create_namespace(self, namespace: str, **properties) -> None:
-        self._require_connected()
-        self._catalog.create_namespace(namespace, properties=properties)
+    if catalog_type not in _SUPPORTED_TYPES:
+        raise ValueError(
+            f"Unsupported catalog type: {catalog_type!r}. "
+            f"Choose one of {_SUPPORTED_TYPES}."
+        )
 
-    def _require_connected(self) -> None:
-        if self._catalog is None:
-            raise RuntimeError("Not connected. Call connect() first.")
+    props: dict = {**kwargs}
+
+    if warehouse:
+        props["warehouse"] = warehouse
+
+    if catalog_type in ("sqlite", "postgres"):
+        if uri:
+            props["uri"] = uri
+        elif catalog_type == "sqlite" and "uri" not in props:
+            props["uri"] = "sqlite:///datavein.db"
+    elif catalog_type == "rest":
+        props["type"] = "rest"
+        if uri:
+            props["uri"] = uri
+    elif catalog_type == "glue":
+        props["type"] = "glue"
+
+    return load_catalog("datavein", **props)

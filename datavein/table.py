@@ -1,45 +1,89 @@
 from __future__ import annotations
-from typing import TYPE_CHECKING, Optional
 
-if TYPE_CHECKING:
-    import pyarrow as pa
-    import pandas as pd
-    from datavein.catalog import DataveinCatalog
+from typing import Any, List, Optional
+
+import pyarrow as pa
 
 
-class DataveinTable:
-    """Represents a managed Iceberg table."""
+def get_or_create_table(catalog: Any, table_id: str, schema: Any) -> Any:
+    """
+    Return an existing Iceberg table or create it if it does not yet exist.
 
-    def __init__(self, namespace: str, name: str, catalog: Optional["DataveinCatalog"] = None):
-        self.namespace = namespace
-        self.name = name
-        self._catalog = catalog
-        self._table = None
+    The parent namespace is created automatically when the table must be
+    created and the namespace is not already present.
 
-    @property
-    def full_name(self) -> str:
-        return f"{self.namespace}.{self.name}"
+    Args:
+        catalog: A connected PyIceberg catalog instance.
+        table_id: Fully-qualified table identifier in ``'namespace.table'`` form.
+        schema: PyIceberg ``Schema`` used when the table must be created.
 
-    def load(self) -> "DataveinTable":
-        if self._catalog is None:
-            raise RuntimeError(
-                "No catalog attached. Pass catalog= when constructing DataveinTable."
-            )
-        self._table = self._catalog.load_table(self.full_name)
-        return self
+    Returns:
+        A PyIceberg ``Table`` instance.
+    """
+    from pyiceberg.exceptions import NamespaceAlreadyExistsError, NoSuchTableError
 
-    def scan(self, **kwargs):
-        if self._table is None:
-            raise RuntimeError("Table not loaded. Call load() first.")
-        return self._table.scan(**kwargs)
+    try:
+        return catalog.load_table(table_id)
+    except NoSuchTableError:
+        pass
 
-    def to_arrow(self) -> "pa.Table":
-        return self.scan().to_arrow()
+    namespace = table_id.rsplit(".", 1)[0]
+    try:
+        catalog.create_namespace(namespace)
+    except NamespaceAlreadyExistsError:
+        pass
 
-    def to_pandas(self) -> "pd.DataFrame":
-        return self.to_arrow().to_pandas()
+    return catalog.create_table(table_id, schema=schema)
 
-    def schema(self):
-        if self._table is None:
-            raise RuntimeError("Table not loaded. Call load() first.")
-        return self._table.schema()
+
+def write(catalog: Any, table_id: str, df: pa.Table) -> None:
+    """
+    Append a PyArrow Table to an existing Iceberg table.
+
+    Args:
+        catalog: A connected PyIceberg catalog instance.
+        table_id: Fully-qualified table identifier.
+        df: PyArrow ``Table`` whose schema must be compatible with the target
+            Iceberg table.
+    """
+    table = catalog.load_table(table_id)
+    table.append(df)
+
+
+def read_at(
+    catalog: Any,
+    table_id: str,
+    snapshot_id: Optional[int] = None,
+) -> pa.Table:
+    """
+    Read an Iceberg table as a PyArrow Table.
+
+    Args:
+        catalog: A connected PyIceberg catalog instance.
+        table_id: Fully-qualified table identifier.
+        snapshot_id: If provided, reads data at that specific snapshot instead
+            of the current (latest) snapshot.
+
+    Returns:
+        PyArrow ``Table`` containing the data at the requested snapshot.
+    """
+    table = catalog.load_table(table_id)
+    scan_kwargs: dict = {}
+    if snapshot_id is not None:
+        scan_kwargs["snapshot_id"] = snapshot_id
+    return table.scan(**scan_kwargs).to_arrow()
+
+
+def snapshots(catalog: Any, table_id: str) -> List[Any]:
+    """
+    List all snapshots for an Iceberg table in chronological order.
+
+    Args:
+        catalog: A connected PyIceberg catalog instance.
+        table_id: Fully-qualified table identifier.
+
+    Returns:
+        List of PyIceberg ``Snapshot`` objects, oldest first.
+    """
+    table = catalog.load_table(table_id)
+    return list(table.metadata.snapshots)

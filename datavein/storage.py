@@ -1,38 +1,48 @@
 from __future__ import annotations
-from pathlib import Path
+
+import os
+from typing import Any
 
 
-class StorageBackend:
-    """Abstracted warehouse I/O (local filesystem or S3)."""
+def get_storage_config(warehouse: str) -> dict[str, Any]:
+    """
+    Build a PyIceberg-compatible storage-property dict for the given warehouse URI.
 
-    def __init__(self, warehouse: str = "file:///~/datavein-data/warehouse"):
-        self.warehouse = warehouse
+    For local (``file://``) warehouses the returned dict contains only the
+    warehouse key.  For S3 (``s3://``) warehouses, AWS credentials are read
+    from the environment variables ``AWS_REGION``, ``AWS_ACCESS_KEY_ID``,
+    ``AWS_SECRET_ACCESS_KEY``, and ``AWS_SESSION_TOKEN`` (all optional — boto3
+    credential-provider chain handles any that are absent).
 
-    @property
-    def is_local(self) -> bool:
-        return self.warehouse.startswith("file://")
+    Args:
+        warehouse: Warehouse root URI. Supported schemes: ``file://``, ``s3://``.
 
-    @property
-    def is_s3(self) -> bool:
-        return self.warehouse.startswith("s3://")
+    Returns:
+        Dict of properties suitable for passing to a PyIceberg catalog
+        constructor alongside the catalog-specific properties.
 
-    def resolve_path(self, *parts: str) -> str:
-        if self.is_local:
-            base = self.warehouse.removeprefix("file://")
-            return str(Path(base).expanduser().joinpath(*parts))
-        return "/".join([self.warehouse.rstrip("/"), *parts])
+    Raises:
+        ValueError: If the URI scheme is not ``file://`` or ``s3://``.
+    """
+    if warehouse.startswith("file://"):
+        return {"warehouse": warehouse}
 
-    def fs(self):
-        """Return a filesystem object compatible with PyArrow / PyIceberg."""
-        if self.is_local:
-            import pyarrow.fs as pafs
-            return pafs.LocalFileSystem()
-        if self.is_s3:
-            try:
-                import s3fs
-                return s3fs.S3FileSystem()
-            except ImportError:
-                raise ImportError(
-                    "Install datavein[s3] for S3 support: pip install 'datavein[s3]'"
-                )
-        raise ValueError(f"Unsupported warehouse scheme: {self.warehouse}")
+    if warehouse.startswith("s3://"):
+        config: dict[str, Any] = {"warehouse": warehouse}
+        _env_map = {
+            "AWS_REGION": "s3.region",
+            "AWS_ACCESS_KEY_ID": "s3.access-key-id",
+            "AWS_SECRET_ACCESS_KEY": "s3.secret-access-key",
+            "AWS_SESSION_TOKEN": "s3.session-token",
+        }
+        for env_var, prop_key in _env_map.items():
+            value = os.environ.get(env_var)
+            if value:
+                config[prop_key] = value
+        return config
+
+    scheme = warehouse.split("://", 1)[0] if "://" in warehouse else warehouse
+    raise ValueError(
+        f"Unsupported warehouse scheme: {scheme!r}. "
+        "Supported schemes are 'file://' and 's3://'."
+    )

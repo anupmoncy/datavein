@@ -1,32 +1,35 @@
 import pytest
-from datavein.catalog import DataveinCatalog
+from datavein.catalog import get_catalog
 
 
-def test_catalog_init_defaults():
-    cat = DataveinCatalog()
-    assert cat.uri == "sqlite:///datavein.db"
-    assert cat.name == "default"
+def test_get_catalog_returns_connected_catalog(tmp_path):
+    catalog = get_catalog(
+        "sqlite",
+        warehouse=f"file://{tmp_path}/warehouse",
+        uri=f"sqlite:///{tmp_path}/catalog.db",
+    )
+    assert isinstance(catalog.list_namespaces(), list)
 
 
-def test_catalog_init_custom_uri():
-    cat = DataveinCatalog(uri="sqlite:///test_custom.db", name="test")
-    assert cat.uri == "sqlite:///test_custom.db"
-    assert cat.name == "test"
+def test_get_catalog_sqlite_create_namespace(tmp_path):
+    catalog = get_catalog(
+        "sqlite",
+        warehouse=f"file://{tmp_path}/warehouse",
+        uri=f"sqlite:///{tmp_path}/catalog.db",
+    )
+    catalog.create_namespace("analytics")
+    namespaces = [str(ns) for ns in catalog.list_namespaces()]
+    assert any("analytics" in ns for ns in namespaces)
 
 
-def test_catalog_not_connected_list_namespaces():
-    cat = DataveinCatalog()
-    with pytest.raises(RuntimeError, match="connect"):
-        cat.list_namespaces()
+def test_get_catalog_reads_env_vars(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATAVEIN_CATALOG_TYPE", "sqlite")
+    monkeypatch.setenv("DATAVEIN_CATALOG_URI", f"sqlite:///{tmp_path}/catalog.db")
+    monkeypatch.setenv("DATAVEIN_WAREHOUSE", f"file://{tmp_path}/warehouse")
+    catalog = get_catalog()
+    assert isinstance(catalog.list_namespaces(), list)
 
 
-def test_catalog_not_connected_list_tables():
-    cat = DataveinCatalog()
-    with pytest.raises(RuntimeError, match="connect"):
-        cat.list_tables("default")
-
-
-def test_catalog_not_connected_load_table():
-    cat = DataveinCatalog()
-    with pytest.raises(RuntimeError, match="connect"):
-        cat.load_table("default.events")
+def test_get_catalog_unsupported_type_raises():
+    with pytest.raises(ValueError, match="Unsupported"):
+        get_catalog("duckdb")
