@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+
+# Build / dist
+dist/
+build/
+*.egg-info/
+*.egg
+
+# Hatch
+.hatch-data/
+.hatch-cache/
+
+# uv
+.uv-cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# macOS
+.DS_Store
+Thumbs.db
+
+# datavein runtime artefacts (SQLite DBs generated at runtime)
+*.db
+!tests/fixtures/**
+
+# Secrets / env
+.env
+.env.*
+!.env.example
